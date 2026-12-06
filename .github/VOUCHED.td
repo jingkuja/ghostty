@@ -24,12 +24,14 @@
 04cb
 0xdvc
 12ya
+3x-haust
 -4rh1t3ct0r7
 52dyd
 a-lang
 aalhendi
 aaron-ang
 abdurrahmanski
+abhinavgautam01
 abudvytis
 adrum
 agoodkind
@@ -52,6 +54,7 @@ andrejdaskalov
 anhthang
 anmitalidev
 anthonyzhoon
+aohanhongzhi
 aprilnea
 arc-source-coder
 aredmondd
@@ -94,6 +97,7 @@ clemg
 clinta
 cmwetherell
 complexsplit
+craig-b
 crayxt
 craziestowl
 -creativision meatproxying
@@ -111,6 +115,7 @@ dariogriffo
 database64128
 dave92082
 davey-hughes
+davidbrochart
 davidhodge
 -davidpmclaughlin Refusing to follow AI policy and exhibit good faith behavior
 davidsanchez222
@@ -164,9 +169,11 @@ gagbo
 ghdtjdwn
 ghokun
 gmile
+goetzc
 gordonbondon
 -gotar No HITL
 gotenksin
+gourneau
 gpanders
 guilhermetk
 -guysoft LLM communication (likely automated)
@@ -207,6 +214,7 @@ jin-eden
 -jischeng
 jmcgover
 jmr
+joariasl
 johnrichardrinehart
 johnslavik
 jordandm
@@ -247,6 +255,7 @@ liby
 linustalacko
 locriani
 lonsagisawa
+lordversa
 lotheac
 louisunlimited
 luisnquin
@@ -255,6 +264,7 @@ mac0ne
 maddythewisp
 magnussp
 mahnokropotkinvich
+malix-labs
 mangkoran
 marijagjorgjieva
 markdorison
@@ -283,6 +293,7 @@ mlabbe
 mohshami
 molechowski
 montmejat
+moon-jam
 moonmao42
 moonward
 -morgengeluk Appears to be using AI inappropriately even after it was requested they abide by the AI policy (there is clear evidence of the person-in-the-loop not attempting to clean up AI generated text, and their AI disclosure itself reads like AI-generated text and shows no signs of remorse or intent to improve).
@@ -314,6 +325,7 @@ ocean6954
 ollieatkinson
 ollioddi
 olrtg
+orion0616
 oshdubh
 otomn
 paaloeye
@@ -360,6 +372,7 @@ rmengelbrecht
 rmunn
 robmorgan
 rockorager
+roggerfabri
 romen
 ronijacobson
 rpfaeffle
@@ -384,6 +397,7 @@ slsrepo
 sm010422
 stepankandrushin
 steven-tk
+summuning
 sunshine-syz
 svector-anu
 svmhdvn
@@ -393,6 +407,7 @@ tasselx
 tbrundige
 tdgroot
 tdslot
+teddytennant
 thapakrish
 thirstycrow
 -thomas-trijindev No human in the loop
@@ -400,6 +415,7 @@ thomasfedb
 thoutbeckers
 ticclick
 tnagatomi
+tomups
 tonypapousek
 toppk
 tothedarktowercame
@@ -434,6 +450,7 @@ yinxiangshi
 zenangst
 zenyr
 zeshi09
+zingzy
 zlitus
 -zorzysty Meatproxying
 zubb
