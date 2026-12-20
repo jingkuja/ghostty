@@ -61,6 +61,7 @@ aredmondd
 arneshbanerjee
 arvin7liu
 aryanhamedani
+aster-void
 athaapa
 atomk
 aurelleb
@@ -97,6 +98,7 @@ clemg
 clinta
 cmwetherell
 complexsplit
+conan-kudo
 craig-b
 crayxt
 craziestowl
@@ -200,11 +202,14 @@ illiakrauchanka
 inv1x
 j-c-m
 j0hnm4r5
+jackdalberg
+jackfreem
 jacobsandlund
 jake-stewart
 jakeriksen
 -jamesarch Bad AI etiquette
 jamylak
+janhejzl
 jarred-sumner
 jcollie
 jesusvazquez
@@ -332,6 +337,7 @@ paaloeye
 pan93412
 pangoraw
 pauley-unsaturated
+pavolulicny
 pearkes
 pedronaugusto
 peilingjiang
@@ -392,6 +398,7 @@ shorsher
 shreeve
 silveirapf
 simonbcn
+sleepychaos
 slowdub
 slsrepo
 sm010422
@@ -414,6 +421,7 @@ thirstycrow
 thomasfedb
 thoutbeckers
 ticclick
+tinix
 tnagatomi
 tomups
 tonypapousek
@@ -440,6 +448,7 @@ voidnv
 williamhcarter
 wyounas
 xandris
+xd009642
 yabbal
 yak3d
 yamshta
