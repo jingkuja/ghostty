@@ -20,12 +20,12 @@ struct ClaudeSessionsSidebar: View {
         return width.clamped(to: widthRange)
     }
 
-    /// Whether the pointer is over the resize handle or dragging it, which shows its grip.
+    /// Highlight the divider while hovering or dragging.
     @State private var handleHovered = false
 
     var body: some View {
         if model.isOpen {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 // Drawn in the window's tab bar instead while the window shows one.
                 if !model.tabsInTitlebar {
                     ClaudePanelTabs(model: model)
@@ -41,20 +41,16 @@ struct ClaudeSessionsSidebar: View {
             .padding(10)
             .frame(width: width.clamped(to: Self.widthRange))
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(PanelStyle.cardShape.fill(PanelStyle.cardFill))
-            .overlay(PanelStyle.cardShape.strokeBorder(PanelStyle.hairline, lineWidth: 1))
-            // In the gutter, so it sits under neither the panel nor the terminal.
-            .overlay(alignment: .trailing) { resizeHandle.offset(x: PanelStyle.gutter) }
-            .padding(.trailing, PanelStyle.gutter)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+            .overlay(alignment: .trailing) { resizeHandle }
         }
     }
 
     private var resizeHandle: some View {
-        Capsule()
-            .fill(Color.primary.opacity(handleHovered || dragStartWidth != nil ? 0.35 : 0))
-            .frame(width: 3, height: 36)
-            .frame(width: PanelStyle.gutter)
-            .frame(maxHeight: .infinity)
+        Rectangle()
+            .fill(handleHovered || dragStartWidth != nil ? Color.accentColor : PanelStyle.hairline)
+            .frame(width: handleHovered || dragStartWidth != nil ? 2 : 1)
+            .frame(width: 8, alignment: .trailing)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.15), value: handleHovered)
             .backport.pointerStyle(.resizeLeftRight)
@@ -76,61 +72,43 @@ struct ClaudeSessionsSidebar: View {
                     width = (start + value.translation.width).clamped(to: Self.widthRange)
                 }
                 .onEnded { _ in dragStartWidth = nil })
-            .help("拖动调整宽度")
+            .onTapGesture(count: 2) { width = Self.defaultWidth }
+            .help("拖动调整宽度，双击还原")
     }
 }
 
-/// The panel's tabs as a segmented control whose selection slides between them, and a
-/// button that hides the panel. They lead the window's tab bar when there is one.
+/// Equal widths keep the four destinations legible even at the minimum sidebar width.
 struct ClaudePanelTabs: View {
     @ObservedObject var model: ClaudeSessionsModel
-
-    @Namespace private var tabNamespace
+    var showsToggle = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            tabBar
-            ClaudePanelToggle(model: model)
+        HStack(spacing: 4) {
+            if showsToggle { ClaudePanelToggle(model: model) }
+            HStack(spacing: 2) {
+                tab(.ssh, "主机")
+                tab(.commands, "命令")
+                tab(.files, "文件")
+                tab(.sessions, "会话")
+            }
         }
     }
 
-    private var tabBar: some View {
-        HStack(spacing: 2) {
-            tabButton(.ssh, systemImage: "network", help: "SSH 主机")
-            tabButton(.commands, systemImage: "terminal", help: "CLI 命令")
-            tabButton(.files, systemImage: "folder", help: "文件")
-            tabButton(.sessions, systemImage: "bubble.left.and.bubble.right", help: "CC 会话")
-        }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(PanelStyle.fieldFill))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(PanelStyle.hairline, lineWidth: 1))
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: model.tab)
-    }
-
-    private func tabButton(_ tab: ClaudePanelTab, systemImage: String, help: String) -> some View {
+    private func tab(_ tab: ClaudePanelTab, _ label: String) -> some View {
         let selected = model.tab == tab
-        return Button { model.tab = tab } label: {
-            Image(systemName: systemImage)
+        return Button {
+            model.tab = tab
+        } label: {
+            Text(label)
                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                .foregroundColor(selected ? .accentColor : .secondary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 22)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.primary.opacity(0.11))
-                            .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
-                            .matchedGeometryEffect(id: "selection", in: tabNamespace)
-                    }
-                }
+                .lineLimit(1)
+                .foregroundStyle(selected ? Color.primary : .secondary)
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(PanelRowBackground(selected: selected))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -149,6 +127,7 @@ struct ClaudePanelToggle: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(model.isOpen ? "隐藏侧边栏" : "显示侧边栏")
         .help(model.isOpen ? "隐藏侧边栏" : "显示侧边栏")
     }
 }
@@ -165,19 +144,18 @@ struct ClaudePanelTitlebarTabs: View {
 
     /// How much of the tab bar's row this takes, for AppKit to lay the tabs out after it.
     static func width(open: Bool) -> CGFloat {
-        PanelStyle.gutter + (open ? ClaudeSessionsSidebar.storedWidth : ClaudePanelToggle.size)
+        open ? ClaudeSessionsSidebar.storedWidth : ClaudePanelToggle.size + 16
     }
 
     var body: some View {
         Group {
             if model.isOpen {
-                ClaudePanelTabs(model: model)
-                    .frame(width: width.clamped(to: ClaudeSessionsSidebar.widthRange))
+                ClaudePanelTabs(model: model, showsToggle: true)
             } else {
                 ClaudePanelToggle(model: model)
             }
         }
-        .padding(.leading, PanelStyle.gutter)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .onChange(of: width) { _ in widthDidChange() }
     }
@@ -203,24 +181,28 @@ struct ClaudeSessionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PanelHeader(title: "CC 会话", subtitle: displayDirectory, subtitleHelp: model.directory) {
+            PanelHeader(title: "Claude 会话", subtitle: displayDirectory, subtitleHelp: model.directory) {
                 Button(action: model.refresh) {
                     Image(systemName: "arrow.clockwise")
                 }
-                .help("刷新")
+                .accessibilityLabel("刷新会话")
+                .help("刷新会话")
             }
 
-            PanelSearchField(text: $model.filter)
+            PanelSearchField(text: $model.filter, prompt: "搜索会话、分支或 ID", focusTerminal: model.focusTerminal)
 
+            let sections = groups
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     if model.directory == nil {
                         placeholder("无法确定当前目录")
                     } else if model.sessions.isEmpty && !model.loading {
-                        placeholder("该目录下还没有 Claude Code 会话")
+                        placeholder("当前目录还没有会话")
+                    } else if !model.loading && sections.isEmpty {
+                        placeholder("没有匹配的会话")
                     }
 
-                    ForEach(groups, id: \.0) { group, sessions in
+                    ForEach(sections, id: \.0) { group, sessions in
                         groupHeader(group, count: sessions.count)
                         if !collapsed.contains(group) {
                             ForEach(sessions) { session in

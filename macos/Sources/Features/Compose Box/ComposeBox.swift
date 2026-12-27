@@ -67,6 +67,7 @@ struct ComposeBoxOverlay: View {
 
     /// The height of the laid out text, used to grow the box with its content.
     @State private var contentHeight: CGFloat = 0
+    @State private var hasText = false
 
     private let minTextHeight: CGFloat = 20
     private let maxTextHeight: CGFloat = 240
@@ -79,7 +80,10 @@ struct ComposeBoxOverlay: View {
                 ComposeTextView(
                     initialText: surfaceView.composeDraft,
                     contentHeight: $contentHeight,
-                    onChange: { surfaceView.composeDraft = $0 },
+                    onChange: {
+                        surfaceView.composeDraft = $0
+                        hasText = !$0.isEmpty
+                    },
                     onSubmit: { text, sendEnter in
                         ComposeBox.submit(text, to: surfaceView, sendEnter: sendEnter)
                     },
@@ -87,10 +91,32 @@ struct ComposeBoxOverlay: View {
                 )
                 .frame(height: min(max(contentHeight, minTextHeight), maxTextHeight))
 
-                Text("↩ Insert   ⌘↩ Insert and Send   ⇧↩ New Line   ↑↓ History   esc Close")
+                HStack(spacing: 8) {
+                    Button { ComposeBox.close(surfaceView) } label: {
+                        Image(systemName: "xmark")
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭输入框")
+                    .help("关闭并保留草稿 (Esc)")
+                    ViewThatFits(in: .horizontal) {
+                        Text("⇧↩ 换行  ↑↓ 历史")
+                        Text("⇧↩ 换行")
+                        EmptyView()
+                    }
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button("插入") { submit(sendEnter: false) }
+                        .disabled(!hasText)
+                        .help("插入到终端 (↩)")
+                    Button("发送") { submit(sendEnter: true) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!hasText)
+                        .help("插入并发送回车 (⌘↩)")
+                }
+                .controlSize(.small)
             }
             .padding(10)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
@@ -98,10 +124,15 @@ struct ComposeBoxOverlay: View {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(Color.secondary.opacity(0.3))
             )
-            .shadow(radius: 6)
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
             .padding(12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .onAppear { hasText = !surfaceView.composeDraft.isEmpty }
+    }
+
+    private func submit(sendEnter: Bool) {
+        ComposeBox.submit(surfaceView.composeDraft, to: surfaceView, sendEnter: sendEnter)
     }
 }
 

@@ -208,10 +208,17 @@ struct SSHHostsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PanelHeader(title: "SSH 主机", subtitle: "点击在新标签页连接，右键可配置公钥") {
+            PanelHeader(title: "SSH 主机", subtitle: "") {
+                if !store.hosts.isEmpty {
+                    Button { editing = SSHHost() } label: {
+                        Image(systemName: "plus")
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("添加主机")
+                    .help("添加主机")
+                }
                 Menu {
-                    Button("添加主机…") { editing = SSHHost() }
-                    Divider()
                     Button("生成新密钥（ssh-keygen）") {
                         model.runInNewTab("ssh-keygen -t ed25519", directory: NSHomeDirectory())
                     }
@@ -220,35 +227,54 @@ struct SSHHostsView: View {
                         SSHGlobalMultiplexing.toggleWithConfirmation()
                     }
                 } label: {
-                    Image(systemName: "plus")
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 22, height: 22)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("添加主机")
+                .accessibilityLabel("SSH 选项")
+                .help("密钥与连接复用")
             }
 
-            PanelSearchField(text: $filter)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if store.hosts.isEmpty {
-                        Text("还没有 SSH 主机，点击 + 添加")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .padding(.vertical, 6)
+            if store.hosts.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "server.rack")
+                        .font(.title)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text("保存常用主机，单击即可连接")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button { editing = SSHHost() } label: {
+                        Label("添加主机", systemImage: "plus")
                     }
-
-                    ForEach(hosts) { host in
-                        SSHHostRow(
-                            host: host,
-                            test: tests[host.id],
-                            connect: { newTab in connect(host, newTab: newTab) },
-                            copyID: { model.runInNewTab(host.copyIDCommand, directory: NSHomeDirectory()) },
-                            runTest: { runTest(host) },
-                            edit: { editing = host },
-                            move: { store.move(host, by: $0) },
-                            remove: { store.remove(host) })
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                PanelSearchField(text: $filter, prompt: "搜索主机名或地址", focusTerminal: model.focusTerminal)
+                let matches = hosts
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        if matches.isEmpty {
+                            Text("没有匹配的主机")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 6)
+                        }
+                        ForEach(matches) { host in
+                            SSHHostRow(
+                                host: host,
+                                test: tests[host.id],
+                                connect: { newTab in connect(host, newTab: newTab) },
+                                copyID: { model.runInNewTab(host.copyIDCommand, directory: NSHomeDirectory()) },
+                                runTest: { runTest(host) },
+                                edit: { editing = host },
+                                move: { store.move(host, by: $0) },
+                                remove: { store.remove(host) })
+                        }
                     }
                 }
             }
@@ -258,6 +284,7 @@ struct SSHHostsView: View {
                 if let saved {
                     store.save(saved)
                     tests[saved.id] = nil
+                    if !hosts.contains(saved) { filter = "" }
                 }
                 editing = nil
             }
@@ -317,55 +344,68 @@ private struct SSHHostRow: View {
     @State private var hovered = false
 
     var body: some View {
-        Button { connect(true) } label: {
-            HStack(spacing: 8) {
-                PanelIconTile(symbol: "server.rack", colors: Self.tileColors, size: 26)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(host.title)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(subtitle)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+        HStack(spacing: 4) {
+            Button { connect(true) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "server.rack")
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(host.name.isEmpty ? subtitle : host.name)
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if !host.name.isEmpty, host.name != subtitle {
+                            Text(subtitle)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 4)
-                testIndicator
-                Image(systemName: "arrow.up.forward")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
-                    .opacity(hovered ? 1 : 0)
+                .frame(minHeight: 24)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 6)
-            .background(PanelRowBackground(hovered: hovered))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityHint("在新标签页中连接")
+            .help("在新标签页中连接\n\(host.sshCommand)")
+
+            testIndicator
+            Menu { actions } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 22, height: 22)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("\(host.title) 的主机操作")
+            .help("连接、配置公钥或编辑主机")
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .background(PanelRowBackground(hovered: hovered))
         .onHover { hovered = $0 }
-        .help(host.sshCommand)
-        .contextMenu {
-            Button("在新标签页中连接") { connect(true) }
-            Button("在当前标签页中连接") { connect(false) }
-            Divider()
-            Button(copyIDLabel, action: copyID)
-            Button("测试免密登录", action: runTest)
-            Divider()
-            Button("复制 ssh 命令") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(host.sshCommand, forType: .string)
-            }
-            Button("编辑…", action: edit)
-            Button("上移") { move(-1) }
-            Button("下移") { move(1) }
-            Divider()
-            Button("删除", action: remove)
-        }
+        .contextMenu { actions }
     }
 
-    private static let tileColors = [Color(red: 0.36, green: 0.55, blue: 0.98), Color(red: 0.24, green: 0.36, blue: 0.86)]
+    @ViewBuilder
+    private var actions: some View {
+        Button("在新标签页中连接") { connect(true) }
+        Button("在当前标签页中连接") { connect(false) }
+        Divider()
+        Button(copyIDLabel, action: copyID)
+        Button("测试免密登录", action: runTest)
+            .disabled(test == .running)
+        Divider()
+        Button("复制 SSH 命令") { Pasteboard.copy(host.sshCommand) }
+        Button("编辑…", action: edit)
+        Button("上移") { move(-1) }
+        Button("下移") { move(1) }
+        Divider()
+        Button("删除", role: .destructive, action: remove)
+    }
 
     private var subtitle: String {
         var text = host.destination
@@ -388,13 +428,16 @@ private struct SSHHostRow: View {
                 .controlSize(.small)
                 .scaleEffect(0.6)
                 .frame(width: 14, height: 14)
+                .accessibilityLabel("正在测试免密登录")
         case .passed:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundColor(.green)
+                .accessibilityLabel("可以免密登录")
                 .help("可以免密登录")
         case .failed(let message):
             Image(systemName: "xmark.circle.fill")
                 .foregroundColor(.red)
+                .accessibilityLabel("无法免密登录，\(message)")
                 .help("无法免密登录：\n\(message)")
         case nil:
             EmptyView()
@@ -441,6 +484,7 @@ private struct SSHHostEditor: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
+                    .accessibilityLabel("选择本机的公钥")
                     .help("选择本机的公钥")
                 }
                 Toggle("复用连接（登录一次，新标签页和文件传输无需再认证）", isOn: $host.multiplex)

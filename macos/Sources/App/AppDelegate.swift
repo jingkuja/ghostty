@@ -416,6 +416,7 @@ class AppDelegate: NSObject,
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard MarkdownWindow.confirmQuit() else { return .terminateCancel }
         let windows = NSApplication.shared.windows
         if windows.isEmpty { return .terminateNow }
 
@@ -517,6 +518,11 @@ class AppDelegate: NSObject,
 
         var isDirectory = ObjCBool(true)
         guard FileManager.default.fileExists(atPath: filename, isDirectory: &isDirectory) else { return false }
+
+        if !isDirectory.boolValue, MarkdownPreview.isMarkdown(filename) {
+            MarkdownWindow.open(URL(fileURLWithPath: filename))
+            return true
+        }
 
         // Set to true if confirmation is required before starting up the
         // new terminal.

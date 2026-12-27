@@ -439,16 +439,22 @@ final class FileTransfers: ObservableObject {
     }
 
     /// Downloads a remote file to a temporary folder and opens it with its default app,
-    /// or hands the copy to `handler` when one is given.
+    /// or hands an isolated temporary copy to `handler` for synchronous reading.
     func open(_ path: String, client: SFTPClient, host: String, with handler: (@MainActor (URL) -> Void)? = nil) {
         let name = (path as NSString).lastPathComponent
-        let directory = FileManager.default.temporaryDirectory
+        let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("Ghostty Remote Files", isDirectory: true)
-            .appendingPathComponent(host.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
+        let folder = handler == nil ? host.replacingOccurrences(of: "/", with: "_") : UUID().uuidString
+        let directory = root.appendingPathComponent(folder, isDirectory: true)
         let local = directory.appendingPathComponent(name)
         enqueue(Item(direction: .download, name: name, host: host, destination: "临时文件夹"),
                 completion: {
-                    if let handler { handler(local) } else { NSWorkspace.shared.open(local) }
+                    if let handler {
+                        handler(local)
+                        try? FileManager.default.removeItem(at: directory)
+                    } else {
+                        NSWorkspace.shared.open(local)
+                    }
                 }) { progress in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try await SFTPTransfer.download(path, to: local.path, client: client, progress: progress)

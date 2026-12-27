@@ -27,16 +27,6 @@ enum CommandGroup: String, Codable, CaseIterable, Identifiable {
         case .local: "laptopcomputer"
         }
     }
-
-    /// The tile's top and bottom colors, in the style of an app icon.
-    fileprivate var colors: [Color] {
-        switch self {
-        case .ssh: [Color(red: 0.33, green: 0.62, blue: 1.0), Color(red: 0.13, green: 0.42, blue: 0.92)]
-        case .claudeCode: [Color(red: 0.92, green: 0.53, blue: 0.40), Color(red: 0.80, green: 0.40, blue: 0.27)]
-        case .openCode: [Color(white: 0.32), Color(white: 0.12)]
-        case .local: [Color(red: 0.40, green: 0.78, blue: 0.47), Color(red: 0.18, green: 0.60, blue: 0.30)]
-        }
-    }
 }
 
 /// A frequently used CLI command shown in the panel's commands tab.
@@ -159,6 +149,7 @@ struct ClaudeCommandsView: View {
     @ObservedObject var model: ClaudeSessionsModel
     @ObservedObject var store = ClaudeCommandStore.shared
     @State private var filter = ""
+    @State private var confirmingReset = false
     /// The command being added or edited in the sheet
     @State private var editing: ClaudeCommand?
     /// The groups shown expanded, kept across launches as their raw values joined by commas
@@ -192,26 +183,34 @@ struct ClaudeCommandsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PanelHeader(title: "CLI 命令", subtitle: "点击输入到当前标签页，右键可执行或复制") {
+            PanelHeader(title: "常用命令", subtitle: "") {
                 Menu {
                     ForEach(CommandGroup.allCases) { group in
                         Button("添加到 \(group.title)…") { add(to: group) }
                     }
                     Divider()
-                    Button("恢复默认命令", action: store.restoreDefaults)
+                    Button("恢复默认命令…", role: .destructive) { confirmingReset = true }
                 } label: {
                     Image(systemName: "plus")
+                        .frame(width: 22, height: 22)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .accessibilityLabel("管理命令")
                 .help("添加命令")
             }
 
-            PanelSearchField(text: $filter)
+            PanelSearchField(text: $filter, prompt: "搜索名称或命令", focusTerminal: model.focusTerminal)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    if !query.isEmpty && CommandGroup.allCases.allSatisfy({ commands(in: $0).isEmpty }) {
+                        Text("没有匹配的命令")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
+                    }
                     ForEach(CommandGroup.allCases) { group in
                         let commands = commands(in: group)
                         if query.isEmpty || !commands.isEmpty {
@@ -223,9 +222,9 @@ struct ClaudeCommandsView: View {
                                 add: { add(to: group) })
                             if isExpanded(group) {
                                 if commands.isEmpty {
-                                    Text("还没有命令，右键分组可添加")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
+                                    Button("添加命令…") { add(to: group) }
+                                        .buttonStyle(.link)
+                                        .font(.callout)
                                         .padding(.leading, CommandGroupRow.childIndent)
                                         .padding(.vertical, 3)
                                 }
@@ -244,9 +243,16 @@ struct ClaudeCommandsView: View {
                 }
             }
         }
+        .confirmationDialog("恢复默认命令会替换所有自定义命令。", isPresented: $confirmingReset, titleVisibility: .visible) {
+            Button("恢复默认命令", role: .destructive, action: store.restoreDefaults)
+        }
         .sheet(item: $editing) { command in
             ClaudeCommandEditor(command: command) { saved in
-                if let saved { store.save(saved) }
+                if let saved {
+                    store.save(saved)
+                    if !commands(in: saved.group).contains(saved) { filter = "" }
+                    if !isExpanded(saved.group) { toggle(saved.group) }
+                }
                 editing = nil
             }
         }
@@ -258,10 +264,10 @@ struct ClaudeCommandsView: View {
     }
 }
 
-/// A group's branch: a disclosure chevron, an app-icon-like tile and the name.
+/// A collapsible group of saved commands.
 private struct CommandGroupRow: View {
-    /// How far a group's commands are indented, to line up with its name
-    static let childIndent: CGFloat = 40
+    /// Keep the command text clear of the disclosure chevron.
+    static let childIndent: CGFloat = 16
 
     let group: CommandGroup
     let count: Int
@@ -279,7 +285,11 @@ private struct CommandGroupRow: View {
                     .foregroundColor(.secondary)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .frame(width: 10)
-                CommandGroupIcon(group: group)
+                Image(systemName: group.symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
                 Text(group.title)
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
@@ -303,25 +313,6 @@ private struct CommandGroupRow: View {
     }
 }
 
-/// A rounded tile with a white symbol, styled like a small app icon.
-private struct CommandGroupIcon: View {
-    let group: CommandGroup
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(LinearGradient(colors: group.colors, startPoint: .top, endPoint: .bottom))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
-            .overlay(
-                Image(systemName: group.symbol)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(.white))
-            .frame(width: 20, height: 20)
-            .shadow(color: .black.opacity(0.25), radius: 0.5, y: 0.5)
-    }
-}
-
 private struct ClaudeCommandRow: View {
     let command: ClaudeCommand
     let insert: (_ execute: Bool) -> Void
@@ -332,49 +323,65 @@ private struct ClaudeCommandRow: View {
     @State private var hovered = false
 
     var body: some View {
-        Button { insert(false) } label: {
-            HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(command.name.isEmpty ? command.command : command.name)
-                        .font(.system(size: 13))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+        HStack(spacing: 4) {
+            Button { insert(false) } label: {
+                VStack(alignment: .leading, spacing: 2) {
                     if !command.name.isEmpty {
-                        Text(command.command)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(.secondary)
+                        Text(command.name)
+                            .font(.body)
                             .lineLimit(1)
-                            .truncationMode(.middle)
                     }
+                    Text(command.command)
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundColor(command.name.isEmpty ? .primary : .secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                Spacer(minLength: 4)
-                if hovered {
-                    Button(action: copy) {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("复制")
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(PanelRowBackground(hovered: hovered))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help("插入到终端，按回车执行\n\(command.command)")
+
+            if hovered {
+                Button(action: copy) {
+                    Image(systemName: "doc.on.doc")
+                        .frame(width: 22, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("复制命令")
+                .help("复制命令")
+            }
+
+            Menu { actions } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 22, height: 24)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("命令操作")
+            .help("复制、执行或编辑")
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .background(PanelRowBackground(hovered: hovered))
         .onHover { hovered = $0 }
-        .help(command.command)
-        .contextMenu {
-            Button("输入到当前标签页") { insert(false) }
-            Button("输入并执行") { insert(true) }
-            Button("复制", action: copy)
-            Divider()
-            Button("编辑…", action: edit)
-            Button("上移") { move(-1) }
-            Button("下移") { move(1) }
-            Divider()
-            Button("删除", action: remove)
-        }
+        .contextMenu { actions }
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button("插入到终端") { insert(false) }
+        Button("复制命令", action: copy)
+        Button("插入并执行") { insert(true) }
+        Divider()
+        Button("编辑…", action: edit)
+        Button("上移") { move(-1) }
+        Button("下移") { move(1) }
+        Divider()
+        Button("删除", role: .destructive, action: remove)
     }
 
     private func copy() {

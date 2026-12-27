@@ -20,21 +20,19 @@ struct QuickSettingsView: View {
             case .behavior: "行为"
             }
         }
-
-        var symbol: String {
-            switch self {
-            case .appearance: "paintpalette"
-            case .font: "textformat"
-            case .colors: "drop"
-            case .behavior: "cursorarrow.rays"
-            }
-        }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider().opacity(0.5)
+            Picker("设置", selection: $section) {
+                ForEach(Section.allCases) { section in
+                    Text(section.title).tag(section)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .padding([.horizontal, .top], 14)
+            .padding(.bottom, 6)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch section {
@@ -44,30 +42,15 @@ struct QuickSettingsView: View {
                     case .behavior: BehaviorSettings(store: store)
                     }
                 }
-                .padding(14)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .id(section)
             }
             Divider().opacity(0.5)
             footer
         }
         .frame(width: 380, height: 470)
         .onAppear(perform: store.load)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("设置")
-                    .font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Text("修改即时生效")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-            }
-            QuickSettingsTabs(selection: $section)
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
     }
 
     private var footer: some View {
@@ -77,58 +60,18 @@ struct QuickSettingsView: View {
                     .foregroundColor(.orange)
                     .lineLimit(2)
             } else {
-                Text(store.path.abbreviatingHome)
+                Text("更改自动保存")
                     .foregroundColor(.secondary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(store.path)
             }
             Spacer()
             Button("编辑配置文件…", action: store.openFile)
                 .controlSize(.small)
+                .help(store.path)
         }
         .font(.system(size: 11))
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-    }
-}
-
-/// The sections as a segmented control whose selection slides between them.
-private struct QuickSettingsTabs: View {
-    @Binding var selection: QuickSettingsView.Section
-    @Namespace private var namespace
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(QuickSettingsView.Section.allCases) { section in
-                let selected = selection == section
-                Button { selection = section } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: section.symbol)
-                            .font(.system(size: 11, weight: .medium))
-                        Text(section.title)
-                            .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    }
-                    .foregroundColor(selected ? .primary : .secondary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 24)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.primary.opacity(0.11))
-                                .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
-                                .matchedGeometryEffect(id: "selection", in: namespace)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PanelStyle.fieldFill))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PanelStyle.hairline, lineWidth: 1))
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selection)
     }
 }
 
@@ -342,7 +285,7 @@ private struct BehaviorSettings: View {
 
 // MARK: Building blocks
 
-/// A titled card of rows.
+/// Related controls share a heading and align in one column.
 private struct SettingsGroup<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
@@ -357,18 +300,9 @@ private struct SettingsGroup<Content: View>: View {
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(.secondary)
-                .padding(.leading, 4)
             VStack(alignment: .leading, spacing: 0) {
                 content
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(0.04)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(PanelStyle.hairline, lineWidth: 1))
         }
     }
 }
@@ -394,13 +328,14 @@ private struct SettingsRow<Control: View>: View {
             Spacer(minLength: 8)
             control
                 .controlSize(.small)
-            ResetButton(key: key, store: store)
+            ResetButton(title: title, key: key, store: store)
         }
         .frame(minHeight: 30)
     }
 }
 
 private struct ResetButton: View {
+    let title: String
     let key: String?
     let store: QuickSettingsStore?
 
@@ -412,13 +347,14 @@ private struct ResetButton: View {
             Image(systemName: "arrow.uturn.backward")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(.secondary)
-                .frame(width: 16, height: 16)
+                .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .opacity(isSet ? 1 : 0)
         .disabled(!isSet)
-        .help("恢复默认")
+        .accessibilityLabel("还原\(title)")
+        .help("还原\(title)")
     }
 }
 
@@ -494,7 +430,8 @@ private struct NumberStepper: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundColor(.secondary)
+        .disabled(delta < 0 ? value <= range.lowerBound : value >= range.upperBound)
+        .accessibilityLabel(delta < 0 ? "减小" : "增大")
     }
 }
 

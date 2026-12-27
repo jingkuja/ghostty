@@ -445,7 +445,7 @@ class TerminalWindow: NSWindow {
         // Left of the tabs themselves the tab bar has a margin of its own. While the panel
         // is open this puts them over the terminal beside it.
         let margin = tabBar.firstDescendant(withClassName: "NSTabBarTrackView")?.frame.minX ?? 8
-        let inset = shows ? max(0, headerWidth + PanelStyle.gutter - margin) : 0
+        let inset = shows ? max(0, headerWidth - margin) : 0
         let frame = NSRect(x: inset, y: tabBar.frame.minY,
                            width: max(0, host.bounds.width - inset), height: tabBar.frame.height)
         if tabBar.frame != frame {
@@ -1080,9 +1080,7 @@ extension TerminalWindow: TabTitleEditorDelegate {
     }
 }
 
-/// The titlebar's leading accessory: buttons that show and hide the Claude Code panel and
-/// open a new tab, sent up the responder chain to the window's controller, then optionally
-/// the window's title with the icon of the directory it represents.
+/// Sidebar and settings controls followed by the window title and directory icon.
 private final class SidebarTitleAccessoryView: NSView {
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
@@ -1144,8 +1142,8 @@ private final class SidebarTitleAccessoryView: NSView {
         button.symbolConfiguration = .init(pointSize: 14, weight: .regular)
         button.contentTintColor = .secondaryLabelColor
         button.toolTip = help
-        button.widthAnchor.constraint(equalToConstant: 22).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 18).isActive = true
+        button.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 24).isActive = true
         return button
     }
 
@@ -1184,12 +1182,11 @@ private final class SettingsButton: NSButton {
                   target: nil, action: nil)
         isBordered = false
         imageScaling = .scaleProportionallyUpOrDown
-        // Small and light, so it doesn't compete with the tab bar's new tab button under it.
-        symbolConfiguration = .init(pointSize: 12, weight: .light)
-        contentTintColor = .tertiaryLabelColor
+        symbolConfiguration = .init(pointSize: 14, weight: .regular)
+        contentTintColor = .secondaryLabelColor
         toolTip = help
-        widthAnchor.constraint(equalToConstant: 16).isActive = true
-        heightAnchor.constraint(equalToConstant: 16).isActive = true
+        widthAnchor.constraint(equalToConstant: 24).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
         target = self
         action = #selector(showSettings(_:))
     }
@@ -1217,13 +1214,13 @@ private final class SettingsButton: NSButton {
 /// The titlebar's trailing accessory, with the settings button.
 private final class SettingsAccessoryView: NSView {
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 16 + 14 + 6, height: 28))
+        super.init(frame: NSRect(x: 0, y: 0, width: 24 + 10 + 6, height: 28))
         let button = SettingsButton()
         button.translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
         NSLayoutConstraint.activate([
             // Centered over the tab bar's new tab button.
-            button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             button.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }

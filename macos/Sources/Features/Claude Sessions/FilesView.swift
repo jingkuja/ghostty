@@ -601,18 +601,35 @@ struct FilesView: View {
     @ObservedObject var transfers: FileTransfers
 
     var body: some View {
-        VSplitView {
-            LocalFilesPane(model: model, files: files, remote: remote)
-                .frame(minHeight: 120, maxHeight: .infinity)
-            VStack(spacing: 0) {
-                RemoteFilesPane(model: model, files: files, remote: remote)
-                if !transfers.items.isEmpty {
-                    TransfersView(transfers: transfers)
+        VStack(spacing: 0) {
+            // Keep the local tree full height until there's a remote host or a transfer.
+            if remote.state == .idle && transfers.items.isEmpty {
+                localPane
+                Divider()
+                remotePane
+            } else {
+                VSplitView {
+                    localPane
+                    VStack(spacing: 0) {
+                        remotePane
+                        if !transfers.items.isEmpty {
+                            TransfersView(transfers: transfers)
+                        }
+                    }
+                    .frame(minHeight: 120, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .frame(minHeight: 120, maxHeight: .infinity)
         }
         .onAppear(perform: model.refresh)
+    }
+
+    private var localPane: some View {
+        LocalFilesPane(model: model, files: files, remote: remote)
+            .frame(minHeight: 120, maxHeight: .infinity)
+    }
+
+    private var remotePane: some View {
+        RemoteFilesPane(model: model, files: files, remote: remote)
     }
 }
 
@@ -624,35 +641,33 @@ private struct LocalFilesPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 2) {
-                Text("本机文件")
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Button(action: files.browseParent) {
-                    Image(systemName: "arrow.up")
+            PanelHeader(title: "本机文件", subtitle: files.root?.abbreviatingHome ?? "", subtitleHelp: files.root) {
+                FileToolbarButton(title: "上级目录", symbol: "arrow.up", action: files.browseParent)
+                    .disabled(files.root == nil || files.root == "/")
+                FileToolbarButton(
+                    title: files.followsTerminal ? "正在跟随当前标签页的目录" : "回到当前标签页的目录",
+                    symbol: files.followsTerminal ? "location.fill" : "location",
+                    active: files.followsTerminal,
+                    action: files.followTerminal)
+                FileToolbarButton(title: "刷新本机文件", symbol: "arrow.clockwise", action: files.reload)
+                    .disabled(files.root == nil)
+                Menu {
+                    if let root = files.root {
+                        Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: root)) }
+                        Button("复制目录路径") { Pasteboard.copy(root) }
+                        Divider()
+                    }
+                    FileViewOptions(tree: files)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 20, height: 22)
                 }
-                .help("上级目录")
-                .disabled(files.root == nil || files.root == "/")
-                Button(action: files.followTerminal) {
-                    Image(systemName: files.followsTerminal ? "location.fill" : "location")
-                        .foregroundColor(files.followsTerminal ? .accentColor : nil)
-                }
-                .help(files.followsTerminal ? "正在跟随当前标签页的目录" : "回到当前标签页的目录")
-                SortOrderButton(tree: files)
-                HiddenFilesButton(tree: files)
-                Button(action: files.reload) {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .help("刷新")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("本机文件选项")
+                .help("目录、排序与显示选项")
             }
-            .buttonStyle(.borderless)
-
-            Text(files.root?.abbreviatingHome ?? "")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(files.root ?? "")
 
             if files.root == nil {
                 FileTreePlaceholder(text: "无法确定当前目录")
@@ -694,13 +709,11 @@ private struct LocalFilesPane: View {
         URL(fileURLWithPath: entry.path, isDirectory: entry.isDirectory)
     }
 
-    /// Double-clicking browses into a directory, shows Markdown rendered in a new tab
-    /// and opens any other file with its default app.
     private func open(_ entry: FileEntry) {
         if entry.isDirectory {
             files.browse(entry.path)
-        } else if MarkdownTerminal.isMarkdown(entry.path) {
-            model.viewMarkdown(entry.path)
+        } else if MarkdownPreview.isMarkdown(entry.path) {
+            MarkdownWindow.open(url(entry))
         } else {
             NSWorkspace.shared.open(url(entry))
         }
@@ -719,8 +732,9 @@ private struct LocalFilesPane: View {
             Button("进入该目录") { files.browse(entry.path) }
             Button("在新标签页中打开") { model.runInNewTab("", directory: entry.path) }
             Button("在当前标签页中 cd 到该目录") { model.insert("cd " + entry.path.shellQuoted, execute: true) }
-        } else if MarkdownTerminal.isMarkdown(entry.path) {
-            Button("在新标签页中预览") { model.viewMarkdown(entry.path) }
+        } else if MarkdownPreview.isMarkdown(entry.path) {
+            Button("预览") { MarkdownWindow.open(url(entry)) }
+            Button("编辑") { MarkdownWindow.open(url(entry), editing: true) }
             Button("用默认应用打开") { NSWorkspace.shared.open(url(entry)) }
         } else {
             Button("打开") { NSWorkspace.shared.open(url(entry)) }
@@ -742,46 +756,24 @@ private struct RemoteFilesPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 2) {
-                Text("远程主机")
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer()
+            PanelHeader(title: "远程文件", subtitle: idleDescription) {
                 if remote.state == .connected {
-                    Button(action: remote.browseParent) {
-                        Image(systemName: "arrow.up")
-                    }
-                    .help("上级目录")
-                    .disabled(remote.root == "/")
-                    Button(action: remote.browseHome) {
-                        Image(systemName: "house")
-                    }
-                    .help("家目录")
+                    FileToolbarButton(title: "上级目录", symbol: "arrow.up", action: remote.browseParent)
+                        .disabled(remote.root == nil || remote.root == "/")
                     if remote.followsTerminal {
                         let following = remote.followsShell && remote.shellDirectory != nil
-                        Button(action: remote.followShell) {
-                            Image(systemName: following ? "location.fill" : "location")
-                                .foregroundColor(following ? .accentColor : nil)
-                        }
-                        .help(remote.shellDirectory == nil
-                            ? "跟随终端中远程 shell 的目录（从标签页标题读取，当前标题中没有目录信息）"
-                            : following ? "正在跟随终端中远程 shell 的目录" : "回到终端中远程 shell 的目录")
+                        FileToolbarButton(
+                            title: remote.shellDirectory == nil
+                                ? "跟随远程目录，等待终端标题提供路径"
+                                : following ? "正在跟随远程终端的目录" : "回到远程终端的目录",
+                            symbol: following ? "location.fill" : "location",
+                            active: following,
+                            action: remote.followShell)
                     }
-                    Button {
-                        if let root = remote.root { remote.createFolder(in: root) }
-                    } label: {
-                        Image(systemName: "folder.badge.plus")
-                    }
-                    .help("新建文件夹")
-                    SortOrderButton(tree: remote)
-                    HiddenFilesButton(tree: remote)
-                    Button(action: remote.reload) {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .help("刷新")
+                    FileToolbarButton(title: "刷新远程文件", symbol: "arrow.clockwise", action: remote.reload)
                 }
                 optionsMenu
             }
-            .buttonStyle(.borderless)
 
             if let title = remote.title {
                 HStack(spacing: 3) {
@@ -809,6 +801,11 @@ private struct RemoteFilesPane: View {
             content
         }
         .padding(.top, 6)
+    }
+
+    private var idleDescription: String {
+        guard remote.state == .idle else { return "" }
+        return remote.followsTerminal ? "自动跟随当前标签页的 SSH 连接" : "未连接"
     }
 
     /// The notice about where the shell is, and switching to a host ssh'd to from here.
@@ -878,10 +875,7 @@ private struct RemoteFilesPane: View {
     private var content: some View {
         switch remote.state {
         case .idle:
-            FileTreePlaceholder(text: remote.followsTerminal
-                ? "当前标签页没有运行 ssh。在终端中 ssh 登录后，这里会显示远程主机的文件；也可以从右上角菜单选择已保存的主机。"
-                : "未连接")
-            Spacer(minLength: 0)
+            EmptyView()
         case .connecting:
             HStack(spacing: 6) {
                 ProgressView()
@@ -931,24 +925,22 @@ private struct RemoteFilesPane: View {
         }
     }
 
-    /// Double-clicking browses into a directory and, from a temporary copy, shows
-    /// Markdown rendered in a new tab and opens any other file with its default app.
     private func open(_ entry: FileEntry) {
         if entry.isDirectory {
             remote.browse(entry.path)
-        } else if MarkdownTerminal.isMarkdown(entry.path) {
+        } else if MarkdownPreview.isMarkdown(entry.path) {
             preview(entry)
         } else {
             openWithDefaultApp(entry)
         }
     }
 
-    private func preview(_ entry: FileEntry) {
+    private func preview(_ entry: FileEntry, editing: Bool = false) {
         guard let client = remote.client else { return }
         let host = remote.title ?? ""
         let title = host.isEmpty ? entry.name : "\(host): \(entry.name)"
-        model.transfers.open(entry.path, client: client, host: host) { [model] local in
-            model.viewMarkdown(local.path, title: title)
+        model.transfers.open(entry.path, client: client, host: host) { local in
+            MarkdownWindow.open(local, editing: editing, remoteTitle: title)
         }
     }
 
@@ -963,8 +955,9 @@ private struct RemoteFilesPane: View {
             Button("下载到 \(destination.abbreviatingHome)") {
                 model.transfers.download([entry.path], to: destination, client: client, host: remote.title ?? "")
             }
-            if MarkdownTerminal.isMarkdown(entry.path) {
-                Button("在新标签页中预览") { preview(entry) }
+            if !entry.isDirectory, MarkdownPreview.isMarkdown(entry.path) {
+                Button("预览") { preview(entry) }
+                Button("编辑副本…") { preview(entry, editing: true) }
                 Button("用默认应用打开（下载到临时文件夹）") { openWithDefaultApp(entry) }
             } else if !entry.isDirectory {
                 Button("打开（下载到临时文件夹）") { openWithDefaultApp(entry) }
@@ -992,47 +985,70 @@ private struct RemoteFilesPane: View {
 
     private var optionsMenu: some View {
         Menu {
+            if remote.state == .connected {
+                Button("回到个人目录", action: remote.browseHome)
+                if let root = remote.root {
+                    Button("新建文件夹…") { remote.createFolder(in: root) }
+                    Button("复制目录路径") { Pasteboard.copy(root) }
+                }
+                Divider()
+                FileViewOptions(tree: remote)
+                Divider()
+            }
             Button {
                 remote.followTerminal()
                 model.refresh()
             } label: {
                 if remote.followsTerminal {
-                    Label("跟随当前标签页的 ssh", systemImage: "checkmark")
+                    Label("跟随当前标签页的 SSH", systemImage: "checkmark")
                 } else {
-                    Text("跟随当前标签页的 ssh")
+                    Text("跟随当前标签页的 SSH")
                 }
             }
             if !hosts.hosts.isEmpty {
-                Menu("浏览已保存的主机") {
-                    ForEach(hosts.hosts) { host in
-                        Button(host.title) { remote.browse(host) }
-                    }
+                if remote.state == .idle {
+                    Section("已保存的主机") { savedHosts }
+                } else {
+                    Menu("浏览已保存的主机") { savedHosts }
                 }
             }
-            Divider()
-            Button("切换到下一跳主机…", action: remote.switchToNested)
-                .disabled(remote.state != .connected)
-            Button("手动输入下一跳主机…") { remote.promptForNested() }
-                .disabled(remote.state != .connected)
-            if remote.hops.count > 1 {
-                Button("返回 \(remote.hops[remote.hops.count - 2])") { remote.returnTo(remote.hops.count - 2) }
+            Button("管理 SSH 主机…") { model.tab = .ssh }
+            if remote.state == .connected {
+                Divider()
+                Button("切换到下一跳主机…", action: remote.switchToNested)
+                Button("手动输入下一跳主机…") { remote.promptForNested() }
             }
-            Divider()
-            Button("重新连接", action: remote.reconnect)
-                .disabled(remote.state == .idle)
-            Button("断开", action: remote.disconnect)
-                .disabled(remote.state == .idle)
+            if remote.state != .idle {
+                if remote.hops.count > 1 {
+                    Button("返回 \(remote.hops[remote.hops.count - 2])") { remote.returnTo(remote.hops.count - 2) }
+                }
+                Divider()
+                Button("重新连接", action: remote.reconnect)
+                Button("断开", action: remote.disconnect)
+            }
             Divider()
             Button(SSHGlobalMultiplexing.isEnabled ? "移除全局连接复用…" : "为所有 ssh 登录启用连接复用…") {
                 SSHGlobalMultiplexing.toggleWithConfirmation()
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            if remote.state == .idle {
+                Text("选择主机")
+            } else {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 20, height: 22)
+            }
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .menuIndicator(remote.state == .idle ? .visible : .hidden)
         .fixedSize()
-        .help("远程选项")
+        .accessibilityLabel(remote.state == .idle ? "选择远程主机" : "远程文件选项")
+        .help(remote.state == .idle ? "选择或管理 SSH 主机" : "目录、排序、显示与连接选项")
+    }
+
+    private var savedHosts: some View {
+        ForEach(hosts.hosts) { host in
+            Button(host.title) { remote.browse(host) }
+        }
     }
 }
 
@@ -1105,9 +1121,12 @@ private struct TransferRow: View {
             Button(action: cancel) {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundColor(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .help("取消")
+            .accessibilityLabel("取消传输 \(item.name)")
+            .help("取消传输")
         case .done:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundColor(.green)
@@ -1145,25 +1164,33 @@ private struct TransferRow: View {
     }
 }
 
-private struct SortOrderButton: View {
-    @ObservedObject var tree: FileTreeModel
+private struct FileToolbarButton: View {
+    let title: String
+    let symbol: String
+    var active = false
+    let action: () -> Void
 
     var body: some View {
-        Button { tree.sortsByModified.toggle() } label: {
-            Image(systemName: "clock")
-                .foregroundColor(tree.sortsByModified ? .accentColor : nil)
+        Button(action: action) {
+            Image(systemName: symbol)
+                .foregroundColor(active ? .accentColor : nil)
+                .frame(width: 20, height: 22)
+                .contentShape(Rectangle())
         }
-        .help(tree.sortsByModified ? "按修改时间倒序排列中，点击改回按名称排列" : "按修改时间倒序排列")
+        .accessibilityLabel(title)
+        .help(title)
     }
 }
 
-private struct HiddenFilesButton: View {
+private struct FileViewOptions: View {
     @ObservedObject var tree: FileTreeModel
 
     var body: some View {
-        Button { tree.showHidden.toggle() } label: {
-            Image(systemName: tree.showHidden ? "eye" : "eye.slash")
+        Picker("排序方式", selection: $tree.sortsByModified) {
+            Text("按名称").tag(false)
+            Text("按修改时间（最新优先）").tag(true)
         }
-        .help(tree.showHidden ? "隐藏隐藏文件" : "显示隐藏文件")
+        .pickerStyle(.inline)
+        Toggle("显示隐藏文件", isOn: $tree.showHidden)
     }
 }
