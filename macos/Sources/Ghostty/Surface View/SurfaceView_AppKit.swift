@@ -714,9 +714,10 @@ extension Ghostty {
                 return event
             }
 
-            // If our window/app is already focused, then this click is only
-            // being used to transfer split focus.
-            suppressLeftMouseUntilRelease = NSApp.isActive && window.isKeyWindow
+            // Only suppress the click that activates another split. Returning
+            // from a sidebar field or the compose box can start a drag selection.
+            suppressLeftMouseUntilRelease = NSApp.isActive && window.isKeyWindow &&
+                window.firstResponder is Ghostty.SurfaceView
 
             // Make ourselves the first responder
             window.makeFirstResponder(self)
@@ -1348,7 +1349,7 @@ extension Ghostty {
             // Besides C-/, its important we don't process key equivalents if unfocused
             // because there are other event listeners for that (i.e. AppDelegate's
             // local event handler).
-            if !focused {
+            if !focused || (!isFirstResponder && event.isCommandCopyOrPaste) {
                 return false
             }
 
@@ -1363,6 +1364,23 @@ extension Ghostty {
 
             // If this is a binding then we want to perform it.
             if let bindingFlags {
+                // An input method can commit marked text or switch layouts in
+                // interpretKeyEvents, losing the shortcut. Send the matched
+                // event to the core once, so it still decides what to do with
+                // no selection or no pasteable content.
+                if bindingFlags.contains([.consumed, .performable]),
+                   event.isCommandCopyOrPaste {
+                    bell = false
+                    lastPerformKeyEvent = nil
+                    _ = keyAction(
+                        event.isARepeat ? GHOSTTY_ACTION_REPEAT : GHOSTTY_ACTION_PRESS,
+                        event: event,
+                        text: event.characters,
+                        composing: hasMarkedText()
+                    )
+                    return true
+                }
+
                 // Attempt to trigger a menu item for this key binding. We only do this if:
                 //   - We're not in a key sequence or table (those are separate bindings)
                 //   - The binding is NOT `all` (menu uses FirstResponder chain)

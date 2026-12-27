@@ -4,6 +4,69 @@ import Testing
 @testable import Ghostty
 
 struct MenuShortcutManagerTests {
+    @MainActor @Test func clipboardShortcutsReachEditMenu() throws {
+        let config = try TemporaryConfig("")
+        let manager = Ghostty.MenuShortcutManager()
+        let menu = NSMenu(title: "Edit")
+        menu.autoenablesItems = false
+        let target = ClipboardTarget()
+        let copy = menu.addItem(withTitle: "Copy", action: #selector(ClipboardTarget.copy(_:)), keyEquivalent: "")
+        let paste = menu.addItem(withTitle: "Paste", action: #selector(ClipboardTarget.paste(_:)), keyEquivalent: "")
+        copy.target = target
+        paste.target = target
+        manager.syncMenuShortcut(config, action: "copy_to_clipboard", menuItem: copy)
+        manager.syncMenuShortcut(config, action: "paste_from_clipboard", menuItem: paste)
+
+        for (key, code): (String, UInt16) in [("c", 8), ("v", 9)] {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: 0, windowNumber: 0, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            #expect(event.isCommandCopyOrPaste)
+            #expect(menu.performKeyEquivalent(with: event))
+        }
+        #expect(target.actions == ["copy", "paste"])
+    }
+
+    /// Exercise AppKit dispatch without touching the system pasteboard.
+    @MainActor private final class ClipboardTarget: NSObject {
+        var actions: [String] = []
+        @objc func copy(_ sender: Any?) { actions.append("copy") }
+        @objc func paste(_ sender: Any?) { actions.append("paste") }
+    }
+
+    @MainActor @Test func clipboardShortcutModifiers() throws {
+        func matches(_ key: String, _ flags: NSEvent.ModifierFlags) throws -> Bool {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: 0, windowNumber: 0, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: 8))
+            return event.isCommandCopyOrPaste
+        }
+
+        #expect(try matches("C", [.capsLock, .command]))
+        #expect(try !matches("c", .control))
+        #expect(try !matches("v", [.shift, .command]))
+        #expect(try !matches("x", .command))
+    }
+
+    @MainActor @Test(arguments: [
+        ("keybind = clear", "paste_from_clipboard", ""),
+        ("key-remap = super=ctrl", "copy_to_clipboard", ""),
+        ("keybind = super+c=unbind", "copy_to_clipboard", ""),
+        ("keybind = super+v=ignore", "paste_from_clipboard", ""),
+        ("keybind = super+key_c=ignore", "copy_to_clipboard", ""),
+        ("keybind = super+v>x=new_window", "paste_from_clipboard", ""),
+        ("keybind = super+y=paste_from_clipboard", "paste_from_clipboard", "y"),
+        ("keybind = super+b=copy_to_clipboard", "copy_to_clipboard", "b")
+    ])
+    func clipboardMenuRespectsConfiguration(configText: String, action: String, expected: String) throws {
+        let config = try TemporaryConfig(configText)
+        let item = NSMenuItem(title: "Test", action: nil, keyEquivalent: "")
+        Ghostty.MenuShortcutManager().syncMenuShortcut(config, action: action, menuItem: item)
+        #expect(item.keyEquivalent == expected)
+    }
+
     @Test(.bug("https://github.com/ghostty-org/ghostty/issues/779", id: 779))
     func unbindShouldDiscardDefault() async throws {
         let config = try TemporaryConfig("keybind = super+d=unbind")

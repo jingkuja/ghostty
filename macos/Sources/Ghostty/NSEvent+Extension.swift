@@ -2,6 +2,19 @@ import Cocoa
 import GhosttyKit
 
 extension NSEvent {
+    /// Recognize the standard Edit shortcuts in the current layout. A
+    /// matching Ghostty binding is still required to handle either key.
+    var isCommandCopyOrPaste: Bool {
+        guard type == .keyDown,
+              modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+        else { return false }
+        let key = characters.flatMap { $0.isEmpty ? nil : $0 } ?? charactersIgnoringModifiers
+        switch key?.lowercased() {
+        case "c", "v": return true
+        default: return false
+        }
+    }
+
     /// Create a Ghostty key event for a given keyboard action.
     ///
     /// This will not set the "text" or "composing" fields since these can't safely be set

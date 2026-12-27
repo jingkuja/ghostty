@@ -118,6 +118,30 @@ fn config_trigger_(
 ) !inputpkg.Binding.Trigger.C {
     const action = try inputpkg.Binding.Action.parse(str);
     const trigger: inputpkg.Binding.Trigger = self.keybind.set.getTrigger(action) orelse .{};
+
+    // AppKit also uses the Edit menu shortcuts in native text fields. The
+    // reverse map omits performable bindings, leaving only dedicated Copy
+    // and Paste keys that Mac keyboards don't have. Prefer an explicit
+    // shortcut, then check that the default still belongs to this action.
+    if (builtin.target.os.tag == .macos and trigger.key == .physical) {
+        switch (trigger.key.physical) {
+            .unidentified, .copy, .paste => {},
+            else => return trigger.cval(),
+        }
+        const event: inputpkg.KeyEvent = switch (action) {
+            .copy_to_clipboard => .{ .key = .key_c, .unshifted_codepoint = 'c', .mods = .{ .super = true } },
+            .paste_from_clipboard => .{ .key = .key_v, .unshifted_codepoint = 'v', .mods = .{ .super = true } },
+            else => return trigger.cval(),
+        };
+        if (self.@"key-remap".isRemapped(event.mods)) return trigger.cval();
+        const entry = self.keybind.set.getEvent(event) orelse return trigger.cval();
+        if (entry.value_ptr.* == .leaf and
+            entry.value_ptr.leaf.flags.performable and
+            entry.value_ptr.leaf.action.equal(action))
+        {
+            return entry.key_ptr.cval();
+        }
+    }
     return trigger.cval();
 }
 
@@ -261,8 +285,19 @@ test "ghostty_config_trigger: default keybind" {
         try testing.expectEqual(.unicode, trigger.tag);
         try testing.expectEqual(@as(u32, ','), trigger.key.unicode);
     }
-    // Performable bindings are not tracked in the reverse map,
-    // so config_trigger_ should return a default (empty) trigger.
+    // The macOS Edit menu needs the two default clipboard equivalents.
+    if (comptime builtin.target.os.tag == .macos) {
+        const copy = try config_trigger_(&cfg, "copy_to_clipboard");
+        try testing.expectEqual(.unicode, copy.tag);
+        try testing.expectEqual(@as(u32, 'c'), copy.key.unicode);
+        try testing.expect(copy.mods.super);
+
+        const paste = try config_trigger_(&cfg, "paste_from_clipboard");
+        try testing.expectEqual(.unicode, paste.tag);
+        try testing.expectEqual(@as(u32, 'v'), paste.key.unicode);
+        try testing.expect(paste.mods.super);
+    }
+    // Other performable bindings still return an empty trigger.
     if (comptime builtin.target.os.tag.isDarwin()) {
         const next = try config_trigger_(&cfg, "navigate_search:next");
         try testing.expectEqual(.physical, next.tag);
